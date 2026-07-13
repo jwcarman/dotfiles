@@ -8,6 +8,9 @@ tap "spring-io/tap"
 # Bell Software's Liberica JDK distributions
 tap "bell-sw/liberica"
 
+# JetBrains utilities (kotlin-lsp)
+tap "jetbrains/utils"
+
 # =============================================================================
 # Version Control
 # =============================================================================
@@ -49,6 +52,23 @@ brew "maven"
 
 # Gradle build automation system
 brew "gradle"
+
+# =============================================================================
+# Language Servers (LSP) - code intelligence for Claude Code and editors
+# =============================================================================
+
+# Eclipse JDT Language Server - Java
+brew "jdtls"
+
+# JetBrains Kotlin language server
+brew "kotlin-lsp"
+
+# Pyright - Python type checker and language server
+brew "pyright"
+
+# TypeScript language server and the TypeScript compiler it drives
+brew "typescript-language-server"
+brew "typescript"
 
 # Build Server Protocol shim - gives sourcekit-lsp accurate build settings
 # for Xcode projects (used by Claude Code's swift-lsp plugin for SportsDJ)
