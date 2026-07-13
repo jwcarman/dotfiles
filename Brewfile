@@ -37,6 +37,9 @@ brew "vite"
 # GNU Privacy Guard - encryption and signing tool
 brew "gnupg"
 
+# Fast Python package and tool manager (pip/pipx replacement)
+brew "uv"
+
 # =============================================================================
 # Build Tools
 # =============================================================================
@@ -47,6 +50,10 @@ brew "maven"
 # Gradle build automation system
 brew "gradle"
 
+# Build Server Protocol shim - gives sourcekit-lsp accurate build settings
+# for Xcode projects (used by Claude Code's swift-lsp plugin for SportsDJ)
+brew "xcode-build-server"
+
 # =============================================================================
 # Cloud & Container Tools
 # =============================================================================
@@ -56,6 +63,15 @@ brew "kubernetes-cli"
 
 # Kubernetes package manager
 brew "helm"
+
+# AWS CLI - command-line interface for Amazon Web Services
+brew "awscli"
+
+# Azure CLI - command-line interface for Microsoft Azure
+brew "azure-cli"
+
+# Google Cloud CLI - command-line tools for Google Cloud Platform
+cask "gcloud-cli"
 
 # =============================================================================
 # Spring Framework Tools
@@ -88,27 +104,10 @@ cask "iterm2"
 # Liberica JDK distributions - open-source Java runtime
 cask "liberica-jdk25"  # Latest LTS version
 cask "liberica-jdk21"  # LTS - Sept 2023
-cask "liberica-jdk17"  # LTS - Sept 2021
-cask "liberica-jdk11"  # LTS - Sept 2018
-cask "liberica-jdk8"   # LTS - March 2014
 
 # GraalVM JDK - high-performance JDK with native compilation
-cask "graalvm-jdk@17"  # GraalVM based on JDK 17
 cask "graalvm-jdk@21"  # GraalVM based on JDK 21
-cask "graalvm-jdk"     # Latest GraalVM JDK
-
-# =============================================================================
-# AI & Development Tools
-# =============================================================================
-
-# Google's Gemini AI CLI tool
-brew "gemini-cli"
-
-# Anthropic's Claude AI CLI assistant
-cask "claude-code"
-
-# AI-powered code assistant
-cask "codex"
+cask "graalvm-jdk@25"  # GraalVM based on JDK 25
 
 # =============================================================================
 # Containerization & Virtualization
