@@ -5,17 +5,13 @@
 # Distributed version control system
 brew "git"
 
-# GitHub CLI - manage GitHub from the command line
-brew "gh"
-
-# Linter for GitHub Actions workflow files
-brew "actionlint"
-
 # =============================================================================
 # Development Tools & Languages
 # =============================================================================
 
-# Polyglot tool/runtime version manager - owns Java (JDKs), Node, kubectl, etc.
+# Polyglot tool/runtime version manager - owns language runtimes (Java, Node,
+# Python, Go), build tools (Maven, Gradle), most CLIs (gh, jq, uv, aws, az,
+# httpie, kubectl, actionlint) and most language servers
 # (see ~/.config/mise/config.toml)
 brew "mise"
 
@@ -25,49 +21,17 @@ brew "gnupg"
 # macOS passphrase dialog for GnuPG (commit/release signing)
 brew "pinentry-mac"
 
-# Fast Python package and tool manager (pip/pipx replacement)
-brew "uv"
-
-# =============================================================================
-# Build Tools
-# =============================================================================
-
-# Apache Maven - Java project management and build tool
-brew "maven"
-
-# Gradle build automation system
-brew "gradle"
-
 # =============================================================================
 # Language Servers (LSP) - code intelligence for Claude Code and editors
+# (pyright, typescript-language-server and gopls are managed by mise)
 # =============================================================================
 
-# Eclipse JDT Language Server - Java
+# Eclipse JDT Language Server - Java. Stays in Homebrew: mise's registry has no
+# jdtls, and Eclipse ships it from download.eclipse.org, not GitHub releases.
 brew "jdtls"
 
 # JetBrains Kotlin language server
 cask "kotlin-lsp"
-
-# Pyright - Python type checker and language server
-brew "pyright"
-
-# TypeScript language server and the TypeScript compiler it drives
-brew "typescript-language-server"
-brew "typescript"
-
-# Build Server Protocol shim - gives sourcekit-lsp accurate build settings
-# for Xcode projects (used by Claude Code's swift-lsp plugin for SportsDJ)
-brew "xcode-build-server"
-
-# =============================================================================
-# Cloud & Container Tools
-# =============================================================================
-
-# AWS CLI - command-line interface for Amazon Web Services
-brew "awscli"
-
-# Azure CLI - command-line interface for Microsoft Azure
-cask "azure-cli"
 
 # =============================================================================
 # Containerization & Virtualization
@@ -77,27 +41,20 @@ cask "azure-cli"
 cask "docker-desktop"
 
 # =============================================================================
-# Utilities
-# =============================================================================
-
-# Modern HTTP client - user-friendly cURL alternative
-brew "httpie"
-
-# Lightweight command-line JSON processor
-brew "jq"
-
-# =============================================================================
 # Terminal & Shell
 # =============================================================================
 
 # Modern terminal emulator for macOS with advanced features
 cask "iterm2"
 
+# Fast, GPU-accelerated native terminal (bundles JetBrains Mono + Nerd Font symbols)
+cask "ghostty"
+
 # Fast, customizable cross-shell prompt
 brew "starship"
 
-# Meslo with Nerd Font glyphs - terminal font for iTerm2 / starship icons
-cask "font-meslo-lg-nerd-font"
+# JetBrains Mono with Nerd Font glyphs - terminal font for iTerm2 / starship icons
+cask "font-jetbrains-mono-nerd-font"
 
 # =============================================================================
 # Applications
