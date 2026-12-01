@@ -53,7 +53,12 @@
 
 # Font
 font-family = JetBrains Mono
-font-size = 14
+font-size = 18
 
-# Theme - follows macOS light/dark mode
-theme = light:Catppuccin Latte,dark:Catppuccin Mocha
+# Theme - iTerm2 "Smoooooth" preset, follows macOS light/dark mode
+# (light variant is custom: themes/iTerm2 Smoooooth Light)
+theme = light:iTerm2 Smoooooth Light,dark:iTerm2 Smoooooth
+
+# Quit the app when the last window closes (like iTerm2), instead of the
+# macOS default of staying open in the Dock
+quit-after-last-window-closed = true
