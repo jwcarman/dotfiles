@@ -12,7 +12,7 @@ brew "git"
 # Polyglot tool/runtime version manager - owns language runtimes (Java, Node,
 # Python, Go), build tools (Maven, Gradle), most CLIs (gh, jq, uv, aws, az,
 # httpie, kubectl, actionlint) and most language servers
-# (see ~/.config/mise/config.toml)
+# (see config/mise/config.toml, linked to ~/.config/mise/config.toml)
 brew "mise"
 
 # GNU Privacy Guard - encryption and signing tool

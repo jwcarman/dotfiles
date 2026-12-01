@@ -1,0 +1,28 @@
+[tools]
+# Languages / runtimes
+go = "latest"
+java = ["liberica-25", "liberica-21", "liberica-27", "liberica-nik-openjdk25"]
+node = "lts"
+python = "3.14"
+"npm:corepack" = "latest"
+
+# Build tools
+maven = "latest"
+gradle = "latest"
+
+# CLIs
+actionlint = "latest"
+awscli = "latest"
+azure-cli = "latest"
+gh = "latest"
+golangci-lint = "2.15.0"
+jq = "latest"
+kubectl = "latest"
+uv = "latest"
+"pypi:httpie" = "latest"
+
+# Language servers
+"go:golang.org/x/tools/gopls" = "latest"
+"npm:pyright" = "latest"
+"npm:typescript" = "latest"
+"npm:typescript-language-server" = "latest"
