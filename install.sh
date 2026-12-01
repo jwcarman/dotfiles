@@ -4,10 +4,11 @@
 # after pulling changes or after moving the repo directory.
 #
 #   1. Install Homebrew packages from the Brewfile
-#   2. Symlink every file under config/ into ~/.config/ (existing files are
-#      backed up to <file>.bak)
-#   3. Install mise-managed tools
-#   4. Install and load the daily update-tools launchd job
+#   2. Install Oh My Zsh if missing
+#   3. Symlink every file under config/ into ~/.config/ and under home/ into ~/
+#      (existing files are backed up to <file>.bak)
+#   4. Install mise-managed tools
+#   5. Install and load the daily update-tools launchd job
 
 set -euo pipefail
 
@@ -18,22 +19,37 @@ PLIST_DEST="$HOME/Library/LaunchAgents/$LABEL.plist"
 echo "==> Homebrew bundle"
 brew bundle install --file="$REPO_DIR/Brewfile"
 
-echo "==> Linking config/ into ~/.config/"
-while IFS= read -r -d '' src; do
-  rel="${src#"$REPO_DIR/config/"}"
-  dest="$HOME/.config/$rel"
-  mkdir -p "$(dirname "$dest")"
-  if [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]]; then
-    echo "    ok      $rel"
-    continue
-  fi
-  if [[ -e "$dest" && ! -L "$dest" ]]; then
-    mv "$dest" "$dest.bak"
-    echo "    backup  $rel -> $rel.bak"
-  fi
-  ln -sfn "$src" "$dest"
-  echo "    linked  $rel"
-done < <(find "$REPO_DIR/config" -type f -print0)
+echo "==> Oh My Zsh"
+if [[ -d "$HOME/.oh-my-zsh" ]]; then
+  echo "    ok      already installed"
+else
+  git clone --depth=1 https://github.com/ohmyzsh/ohmyzsh.git "$HOME/.oh-my-zsh"
+fi
+
+# link_tree <repo subdir> <destination dir>: symlink every file under the
+# subdir into the destination, preserving relative paths.
+link_tree() {
+  local src_root="$REPO_DIR/$1" dest_root="$2" src rel dest
+  echo "==> Linking $1/ into $dest_root/"
+  while IFS= read -r -d '' src; do
+    rel="${src#"$src_root/"}"
+    dest="$dest_root/$rel"
+    mkdir -p "$(dirname "$dest")"
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]]; then
+      echo "    ok      $rel"
+      continue
+    fi
+    if [[ -e "$dest" && ! -L "$dest" ]]; then
+      mv "$dest" "$dest.bak"
+      echo "    backup  $rel -> $rel.bak"
+    fi
+    ln -sfn "$src" "$dest"
+    echo "    linked  $rel"
+  done < <(find "$src_root" -type f -print0)
+}
+
+link_tree config "$HOME/.config"
+link_tree home "$HOME"
 
 echo "==> mise install"
 mise install --yes
