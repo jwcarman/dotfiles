@@ -44,16 +44,14 @@ cask "docker-desktop"
 # Terminal & Shell
 # =============================================================================
 
-# Modern terminal emulator for macOS with advanced features
-cask "iterm2"
-
 # Fast, GPU-accelerated native terminal (bundles JetBrains Mono + Nerd Font symbols)
 cask "ghostty"
 
 # Fast, customizable cross-shell prompt
 brew "starship"
 
-# JetBrains Mono with Nerd Font glyphs - terminal font for iTerm2 / starship icons
+# JetBrains Mono with Nerd Font glyphs - starship icons in apps other than
+# Ghostty (which bundles its own copy), e.g. the IntelliJ terminal
 cask "font-jetbrains-mono-nerd-font"
 
 # =============================================================================
