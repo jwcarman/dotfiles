@@ -62,3 +62,8 @@ theme = light:iTerm2 Smoooooth Light,dark:iTerm2 Smoooooth
 # Quit the app when the last window closes (like iTerm2), instead of the
 # macOS default of staying open in the Dock
 quit-after-last-window-closed = true
+
+# SSH: install Ghostty terminfo on remote hosts (~/.terminfo) on first connect,
+# falling back to TERM=xterm-256color where that is not possible. Without it,
+# hosts that lack xterm-ghostty terminfo mishandle keys like Delete/Backspace.
+shell-integration-features = ssh-terminfo,ssh-env
