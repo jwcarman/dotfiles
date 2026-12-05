@@ -105,3 +105,37 @@ calls() { cat "$FAKE_DIR/calls"; }
   [ "$status" -eq 2 ]
   [[ "$output" == *"usage: oss-secrets"* ]]
 }
+
+# --- Sonar cleanup and the keyserver ---------------------------------------------------------
+
+@test "--drop-sonar-token deletes it only where the workflows use sonarqube-auth-action" {
+  printf 'jwcarman/mimeo\njwcarman/codec\n' > "$FAKE_DIR/repos"
+  mkdir -p "$FAKE_DIR/workflows/jwcarman/codec" "$FAKE_DIR/secrets"
+  printf 'server-id: central\n' > "$FAKE_DIR/workflows/jwcarman/codec/release.yml"
+  printf 'uses: SonarSource/sonarqube-auth-action@b372e2c\n' > "$FAKE_DIR/workflows/jwcarman/mimeo/ci.yml"
+  printf 'SONAR_TOKEN 2026-01-01T00:00:00Z\n' > "$FAKE_DIR/secrets/jwcarman_mimeo"
+  printf 'SONAR_TOKEN 2026-01-01T00:00:00Z\n' > "$FAKE_DIR/secrets/jwcarman_codec"
+  run "$SCRIPT" --drop-sonar-token jwcarman/mimeo jwcarman/codec
+  [ "$status" -eq 0 ]
+  [ -f "$FAKE_DIR/deleted/jwcarman_mimeo_SONAR_TOKEN" ]
+  [ ! -f "$FAKE_DIR/deleted/jwcarman_codec_SONAR_TOKEN" ]
+  [[ "$output" == *"jwcarman/codec"*"SONAR_TOKEN kept"* ]]
+}
+
+@test "--drop-sonar-token with --dry-run deletes nothing" {
+  printf 'uses: SonarSource/sonarqube-auth-action@b372e2c\n' > "$FAKE_DIR/workflows/jwcarman/mimeo/ci.yml"
+  mkdir -p "$FAKE_DIR/secrets"; printf 'SONAR_TOKEN 2026-01-01T00:00:00Z\n' > "$FAKE_DIR/secrets/jwcarman_mimeo"
+  run "$SCRIPT" --dry-run --drop-sonar-token jwcarman/mimeo
+  [ "$status" -eq 0 ]
+  [ ! -d "$FAKE_DIR/deleted" ]
+  [[ "$output" == *"SONAR_TOKEN would be deleted"* ]]
+}
+
+@test "a key missing from keyserver.ubuntu.com is warned about, not fatal" {
+  echo 22 > "$FAKE_DIR/curl-exit"
+  run "$SCRIPT" jwcarman/mimeo
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"warning"*"B0A0CD5A0947944B"*"keyserver.ubuntu.com"* ]]
+  grep -q "keyserver.ubuntu.com/pks/lookup?op=get&search=0xB0A0CD5A0947944B" "$FAKE_DIR/calls"
+  [ -f "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY" ]
+}
