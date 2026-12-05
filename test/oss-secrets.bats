@@ -20,29 +20,31 @@ KEYS
   printf 'server-id: central\n' > "$FAKE_DIR/workflows/jwcarman/mimeo/maven-publish.yml"
 }
 
-calls() { cat "$FAKE_DIR/calls"; }
+# On Bash 3.2 a failing [[ ]] or ! command mid-test does not fail it: assertions end in
+# `|| false`, and negations go through refute.
+refute() { if "$@"; then echo "expected to fail: $*" >&2; return 1; fi; }
 
 # --- the signing key -------------------------------------------------------------------------
 
 @test "the signing key is the one key that can sign and is neither revoked nor expired" {
   run "$SCRIPT" --dry-run jwcarman/mimeo
   [ "$status" -eq 0 ]
-  [[ "$output" == *"signing key B0A0CD5A0947944B"* ]]
+  [[ "$output" == *"signing key B0A0CD5A0947944B"* ]] || false
 }
 
 @test "two valid signing keys is an error naming both, and nothing is set" {
   echo 'sec:u:4096:1:1111222233334444:1764720000:::u:::scSC:::+:::23::0:' >> "$FAKE_DIR/gpg-keys"
   run "$SCRIPT" jwcarman/mimeo
   [ "$status" -eq 1 ]
-  [[ "$output" == *"B0A0CD5A0947944B"* && "$output" == *"1111222233334444"* ]]
-  [[ "$output" == *"--gpg-key"* ]]
-  ! grep -q "secret set" "$FAKE_DIR/calls"
+  [[ "$output" == *"B0A0CD5A0947944B"* && "$output" == *"1111222233334444"* ]] || false
+  [[ "$output" == *"--gpg-key"* ]] || false
+  refute grep -q "secret set" "$FAKE_DIR/calls"
 }
 
 @test "--gpg-key picks the key" {
   run "$SCRIPT" --dry-run --gpg-key 1111222233334444 jwcarman/mimeo
   [ "$status" -eq 0 ]
-  [[ "$output" == *"signing key 1111222233334444"* ]]
+  [[ "$output" == *"signing key 1111222233334444"* ]] || false
 }
 
 # --- the keychain ----------------------------------------------------------------------------
@@ -51,8 +53,8 @@ calls() { cat "$FAKE_DIR/calls"; }
   rm "$FAKE_DIR/keychain/central-token"
   run "$SCRIPT" jwcarman/mimeo
   [ "$status" -eq 1 ]
-  [[ "$output" == *"security add-generic-password -s oss-secrets -a central-token -w"* ]]
-  ! grep -q "secret set" "$FAKE_DIR/calls"
+  [[ "$output" == *"security add-generic-password -s oss-secrets -a central-token -w"* ]] || false
+  refute grep -q "secret set" "$FAKE_DIR/calls"
 }
 
 # --- repositories and setting ----------------------------------------------------------------
@@ -64,20 +66,20 @@ calls() { cat "$FAKE_DIR/calls"; }
   printf 'runs-on: ubuntu-latest\n' > "$FAKE_DIR/workflows/jwcarman/dotfiles/ci.yml"
   run "$SCRIPT" --dry-run --all
   [ "$status" -eq 0 ]
-  [[ "$output" == *"jwcarman/mimeo"* && "$output" == *"jwcarman/codec"* ]]
-  [[ "$output" != *"jwcarman/dotfiles"* ]]
+  [[ "$output" == *"jwcarman/mimeo"* && "$output" == *"jwcarman/codec"* ]] || false
+  [[ "$output" != *"jwcarman/dotfiles"* ]] || false
   grep -q -- "gh repo list jwcarman --source --no-archived --visibility public" "$FAKE_DIR/calls"
 }
 
 @test "setting a repository sends each value on stdin, never as an argument" {
   run "$SCRIPT" jwcarman/mimeo
   [ "$status" -eq 0 ]
-  ! grep -q -e the-passphrase -e the-username -e the-token "$FAKE_DIR/calls"
+  refute grep -q -e the-passphrase -e the-username -e the-token "$FAKE_DIR/calls"
   [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_PASSWORD")" = "the-token" ]
   [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_USERNAME")" = "the-username" ]
   [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY_PASSWORD")" = "the-passphrase" ]
   grep -q "key B0A0CD5A0947944B" "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY"
-  [[ "$output" != *the-token* && "$output" != *"PRIVATE KEY"* ]]
+  [[ "$output" != *the-token* && "$output" != *"PRIVATE KEY"* ]] || false
 }
 
 @test "--dry-run sets nothing, exports no key, and names the missing secrets" {
@@ -86,9 +88,9 @@ calls() { cat "$FAKE_DIR/calls"; }
   run "$SCRIPT" --dry-run jwcarman/mimeo
   [ "$status" -eq 0 ]
   [ ! -d "$FAKE_DIR/set" ]
-  ! grep -q "export-secret-keys" "$FAKE_DIR/calls"
-  [[ "$output" == *"GPG_SIGNING_KEY 2026-12-03"* ]]
-  [[ "$output" == *"missing"*"CENTRAL_TOKEN_PASSWORD"* ]]
+  refute grep -q "export-secret-keys" "$FAKE_DIR/calls"
+  [[ "$output" == *"GPG_SIGNING_KEY 2026-12-03"* ]] || false
+  [[ "$output" == *"missing"*"CENTRAL_TOKEN_PASSWORD"* ]] || false
 }
 
 @test "a failing repository does not stop the others, and the exit is non-zero" {
@@ -97,13 +99,13 @@ calls() { cat "$FAKE_DIR/calls"; }
   run "$SCRIPT" jwcarman/codec jwcarman/mimeo
   [ "$status" -eq 1 ]
   [ -f "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_PASSWORD" ]
-  [[ "$output" == *"jwcarman/codec"*"failed"* ]]
+  [[ "$output" == *"jwcarman/codec"*"failed"* ]] || false
 }
 
 @test "no repository and no --all prints the usage and exits 2" {
   run "$SCRIPT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: oss-secrets"* ]]
+  [[ "$output" == *"usage: oss-secrets"* ]] || false
 }
 
 # --- Sonar cleanup and the keyserver ---------------------------------------------------------
@@ -119,7 +121,7 @@ calls() { cat "$FAKE_DIR/calls"; }
   [ "$status" -eq 0 ]
   [ -f "$FAKE_DIR/deleted/jwcarman_mimeo_SONAR_TOKEN" ]
   [ ! -f "$FAKE_DIR/deleted/jwcarman_codec_SONAR_TOKEN" ]
-  [[ "$output" == *"jwcarman/codec"*"SONAR_TOKEN kept"* ]]
+  [[ "$output" == *"jwcarman/codec"*"SONAR_TOKEN kept"* ]] || false
 }
 
 @test "--drop-sonar-token with --dry-run deletes nothing" {
@@ -128,14 +130,54 @@ calls() { cat "$FAKE_DIR/calls"; }
   run "$SCRIPT" --dry-run --drop-sonar-token jwcarman/mimeo
   [ "$status" -eq 0 ]
   [ ! -d "$FAKE_DIR/deleted" ]
-  [[ "$output" == *"SONAR_TOKEN would be deleted"* ]]
+  [[ "$output" == *"SONAR_TOKEN would be deleted"* ]] || false
 }
 
 @test "a key missing from keyserver.ubuntu.com is warned about, not fatal" {
   echo 22 > "$FAKE_DIR/curl-exit"
   run "$SCRIPT" jwcarman/mimeo
   [ "$status" -eq 0 ]
-  [[ "$output" == *"warning"*"B0A0CD5A0947944B"*"keyserver.ubuntu.com"* ]]
+  [[ "$output" == *"warning"*"B0A0CD5A0947944B"*"keyserver.ubuntu.com"* ]] || false
   grep -q "keyserver.ubuntu.com/pks/lookup?op=get&search=0xB0A0CD5A0947944B" "$FAKE_DIR/calls"
   [ -f "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY" ]
+}
+
+# --- GitHub errors are failures, never silent skips ------------------------------------------
+
+@test "--all stops before setting anything when the repositories cannot be listed" {
+  touch "$FAKE_DIR/fail-repo-list"
+  run "$SCRIPT" --all
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not list"* ]] || false
+  [ ! -d "$FAKE_DIR/set" ]
+}
+
+@test "--all stops before setting anything when a repository's workflows cannot be read" {
+  printf 'jwcarman/mimeo\njwcarman/codec\n' > "$FAKE_DIR/repos"
+  mkdir -p "$FAKE_DIR/fail-api"; touch "$FAKE_DIR/fail-api/jwcarman_codec"
+  run "$SCRIPT" --all
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not read the workflows of jwcarman/codec"* ]] || false
+  [ ! -d "$FAKE_DIR/set" ]
+}
+
+@test "a repository with no workflows directory is simply not publishing" {
+  printf 'jwcarman/mimeo\njwcarman/empty\n' > "$FAKE_DIR/repos"
+  run "$SCRIPT" --dry-run --all
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"jwcarman/empty"* ]] || false
+}
+
+@test "a set that fails part way names the failed secret and those already set" {
+  mkdir -p "$FAKE_DIR/fail"; printf 'GPG_SIGNING_KEY_PASSWORD' > "$FAKE_DIR/fail/jwcarman_mimeo"
+  run "$SCRIPT" jwcarman/mimeo
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"jwcarman/mimeo: failed at GPG_SIGNING_KEY_PASSWORD (already set: GPG_SIGNING_KEY)"* ]] || false
+}
+
+@test "--drop-sonar-token counts a repository whose secrets cannot be listed as failed" {
+  mkdir -p "$FAKE_DIR/fail-list"; touch "$FAKE_DIR/fail-list/jwcarman_mimeo"
+  run "$SCRIPT" --drop-sonar-token jwcarman/mimeo
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"jwcarman/mimeo: SONAR_TOKEN not deleted"* ]] || false
 }

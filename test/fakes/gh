@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # Fake gh. Repositories in $FAKE_DIR/repos; workflows in $FAKE_DIR/workflows/<owner>/<repo>/;
 # existing secrets in $FAKE_DIR/secrets/<owner>_<repo> ("NAME date" lines); secret set stdin
-# saved to $FAKE_DIR/set/<owner>_<repo>_<NAME>; a file $FAKE_DIR/fail/<owner>_<repo> fails sets.
+# saved to $FAKE_DIR/set/<owner>_<repo>_<NAME>; a file $FAKE_DIR/fail/<owner>_<repo> fails sets
+# (only of the secret it names, when not empty). Files $FAKE_DIR/fail-repo-list,
+# $FAKE_DIR/fail-list/<owner>_<repo> and $FAKE_DIR/fail-api/<owner>_<repo> fail those calls.
 set -euo pipefail
 printf '%s\n' "gh $*" >> "$FAKE_DIR/calls"
 slug() { printf '%s' "${1/\//_}"; }
 repo_flag() { while [[ $# -gt 0 ]]; do [[ "$1" == "-R" ]] && { printf '%s' "$2"; return; }; shift; done; }
 case "$1 $2" in
-  "repo list") cat "$FAKE_DIR/repos" ;;
+  "repo list")
+    [[ -f "$FAKE_DIR/fail-repo-list" ]] && { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+    cat "$FAKE_DIR/repos" ;;
   "secret set")
     repo=$(repo_flag "$@")
-    [[ -f "$FAKE_DIR/fail/$(slug "$repo")" ]] && { echo "failed to set $3" >&2; exit 1; }
+    fail="$FAKE_DIR/fail/$(slug "$repo")"
+    if [[ -f "$fail" ]] && [[ ! -s "$fail" || "$(cat "$fail")" == "$3" ]]; then echo "failed to set $3" >&2; exit 1; fi
     mkdir -p "$FAKE_DIR/set"; cat > "$FAKE_DIR/set/$(slug "$repo")_$3" ;;
-  "secret list") repo=$(repo_flag "$@"); cat "$FAKE_DIR/secrets/$(slug "$repo")" 2>/dev/null || true ;;
+  "secret list")
+    repo=$(repo_flag "$@")
+    [[ -f "$FAKE_DIR/fail-list/$(slug "$repo")" ]] && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+    cat "$FAKE_DIR/secrets/$(slug "$repo")" 2>/dev/null || true ;;
   "secret delete") mkdir -p "$FAKE_DIR/deleted"; touch "$FAKE_DIR/deleted/$(slug "$(repo_flag "$@")")_$3" ;;
   "api repos/"*|"api -H")
     path="$2"; [[ "$2" == "-H" ]] && path="$4"
+    api_repo="${path#repos/}"; api_repo="${api_repo%%/contents/*}"
+    [[ -f "$FAKE_DIR/fail-api/$(slug "$api_repo")" ]] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
     if [[ "$path" == */contents/.github/workflows ]]; then
       dir="$FAKE_DIR/workflows/${path#repos/}"; dir="${dir%/contents/.github/workflows}"
-      [[ -d "$dir" ]] || { echo "Not Found" >&2; exit 1; }
+      [[ -d "$dir" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
       for f in "$dir"/*; do printf '.github/workflows/%s\n' "$(basename "$f")"; done
     else
       repo="${path#repos/}"; repo="${repo%%/contents/*}"
