@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Fake gpg: keys from $FAKE_DIR/gpg-keys (--with-colons records); export prints a marker block.
+# Fake gpg: keys from $FAKE_DIR/gpg-keys (--with-colons records). Export prints a marker block,
+# and needs the passphrase "the-passphrase" (or $FAKE_DIR/gpg-passphrase) on --passphrase-fd.
 set -euo pipefail
 printf '%s\n' "gpg $*" >> "$FAKE_DIR/calls"
 case "$*" in
   "--list-secret-keys --with-colons") cat "$FAKE_DIR/gpg-keys" ;;
-  "--armor --export-secret-keys "*) printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n' "${*: -1}" ;;
+  "--list-secret-keys --with-colons --with-keygrip "*) printf 'grp:::::::::AAAAGRIP:\ngrp:::::::::BBBBGRIP:\n' ;;
+  "--batch --pinentry-mode loopback --passphrase-fd "*" --armor --export-secret-keys "*)
+    given=$(cat <&"$5")
+    expected=$(cat "$FAKE_DIR/gpg-passphrase" 2>/dev/null || printf 'the-passphrase')
+    [[ "$given" == "$expected" ]] || { echo "gpg: error exporting key: Bad passphrase" >&2; exit 2; }
+    printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n' "${*: -1}" ;;
   *) echo "fake gpg: unexpected: $*" >&2; exit 2 ;;
 esac

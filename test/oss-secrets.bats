@@ -181,3 +181,24 @@ refute() { if "$@"; then echo "expected to fail: $*" >&2; return 1; fi; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"jwcarman/mimeo: SONAR_TOKEN not deleted"* ]] || false
 }
+
+# --- the passphrase --------------------------------------------------------------------------
+
+@test "the key is exported with the keychain passphrase on a descriptor, without a prompt" {
+  run "$SCRIPT" jwcarman/mimeo
+  [ "$status" -eq 0 ]
+  grep -q -- "--pinentry-mode loopback --passphrase-fd" "$FAKE_DIR/calls"
+  # A passphrase cached in gpg-agent would skip the check: the key's cache entries go first.
+  grep -q "gpg-connect-agent clear_passphrase --mode=normal AAAAGRIP /bye" "$FAKE_DIR/calls"
+  grep -q "gpg-connect-agent clear_passphrase --mode=normal BBBBGRIP /bye" "$FAKE_DIR/calls"
+  refute grep -q the-passphrase "$FAKE_DIR/calls"
+  grep -q "key B0A0CD5A0947944B" "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY"
+}
+
+@test "a keychain passphrase that does not unlock the key stops the run before anything is set" {
+  printf 'the-real-passphrase' > "$FAKE_DIR/gpg-passphrase"
+  run "$SCRIPT" jwcarman/mimeo
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"gpg-passphrase"*"does not unlock"*"B0A0CD5A0947944B"* ]] || false
+  [ ! -d "$FAKE_DIR/set" ]
+}

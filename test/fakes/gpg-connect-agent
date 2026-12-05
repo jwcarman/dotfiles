@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake gpg-connect-agent: records the call.
+printf '%s\n' "gpg-connect-agent $*" >> "$FAKE_DIR/calls"
+echo OK
