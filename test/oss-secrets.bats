@@ -54,3 +54,54 @@ calls() { cat "$FAKE_DIR/calls"; }
   [[ "$output" == *"security add-generic-password -s oss-secrets -a central-token -w"* ]]
   ! grep -q "secret set" "$FAKE_DIR/calls"
 }
+
+# --- repositories and setting ----------------------------------------------------------------
+
+@test "--all lists source, public, unarchived repositories whose workflows publish to Central" {
+  printf 'jwcarman/mimeo\njwcarman/codec\njwcarman/dotfiles\n' > "$FAKE_DIR/repos"
+  mkdir -p "$FAKE_DIR/workflows/jwcarman/codec" "$FAKE_DIR/workflows/jwcarman/dotfiles"
+  printf 'server-id: central\n' > "$FAKE_DIR/workflows/jwcarman/codec/release.yml"
+  printf 'runs-on: ubuntu-latest\n' > "$FAKE_DIR/workflows/jwcarman/dotfiles/ci.yml"
+  run "$SCRIPT" --dry-run --all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"jwcarman/mimeo"* && "$output" == *"jwcarman/codec"* ]]
+  [[ "$output" != *"jwcarman/dotfiles"* ]]
+  grep -q -- "gh repo list jwcarman --source --no-archived --visibility public" "$FAKE_DIR/calls"
+}
+
+@test "setting a repository sends each value on stdin, never as an argument" {
+  run "$SCRIPT" jwcarman/mimeo
+  [ "$status" -eq 0 ]
+  ! grep -q -e the-passphrase -e the-username -e the-token "$FAKE_DIR/calls"
+  [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_PASSWORD")" = "the-token" ]
+  [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_USERNAME")" = "the-username" ]
+  [ "$(cat "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY_PASSWORD")" = "the-passphrase" ]
+  grep -q "key B0A0CD5A0947944B" "$FAKE_DIR/set/jwcarman_mimeo_GPG_SIGNING_KEY"
+  [[ "$output" != *the-token* && "$output" != *"PRIVATE KEY"* ]]
+}
+
+@test "--dry-run sets nothing, exports no key, and names the missing secrets" {
+  mkdir -p "$FAKE_DIR/secrets"
+  printf 'GPG_SIGNING_KEY 2026-12-03T13:52:00Z\n' > "$FAKE_DIR/secrets/jwcarman_mimeo"
+  run "$SCRIPT" --dry-run jwcarman/mimeo
+  [ "$status" -eq 0 ]
+  [ ! -d "$FAKE_DIR/set" ]
+  ! grep -q "export-secret-keys" "$FAKE_DIR/calls"
+  [[ "$output" == *"GPG_SIGNING_KEY 2026-12-03"* ]]
+  [[ "$output" == *"missing"*"CENTRAL_TOKEN_PASSWORD"* ]]
+}
+
+@test "a failing repository does not stop the others, and the exit is non-zero" {
+  printf 'jwcarman/codec\njwcarman/mimeo\n' > "$FAKE_DIR/repos"
+  mkdir -p "$FAKE_DIR/fail"; touch "$FAKE_DIR/fail/jwcarman_codec"
+  run "$SCRIPT" jwcarman/codec jwcarman/mimeo
+  [ "$status" -eq 1 ]
+  [ -f "$FAKE_DIR/set/jwcarman_mimeo_CENTRAL_TOKEN_PASSWORD" ]
+  [[ "$output" == *"jwcarman/codec"*"failed"* ]]
+}
+
+@test "no repository and no --all prints the usage and exits 2" {
+  run "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage: oss-secrets"* ]]
+}
