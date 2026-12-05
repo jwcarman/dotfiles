@@ -21,6 +21,10 @@ brew "gnupg"
 # macOS passphrase dialog for GnuPG (commit/release signing)
 brew "pinentry-mac"
 
+# Shell script linter and test runner - for the scripts in home/.local/bin
+brew "shellcheck"
+brew "bats-core"
+
 # =============================================================================
 # Language Servers (LSP) - code intelligence for Claude Code and editors
 # (pyright, typescript-language-server and gopls are managed by mise)

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake gpg: keys from $FAKE_DIR/gpg-keys (--with-colons records); export prints a marker block.
+set -euo pipefail
+printf '%s\n' "gpg $*" >> "$FAKE_DIR/calls"
+case "$*" in
+  "--list-secret-keys --with-colons") cat "$FAKE_DIR/gpg-keys" ;;
+  "--armor --export-secret-keys "*) printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n' "${*: -1}" ;;
+  *) echo "fake gpg: unexpected: $*" >&2; exit 2 ;;
+esac

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake curl: exits with $FAKE_DIR/curl-exit (default 0).
+printf '%s\n' "curl $*" >> "$FAKE_DIR/calls"
+exit "$(cat "$FAKE_DIR/curl-exit" 2>/dev/null || echo 0)"

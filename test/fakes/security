@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake security: find-generic-password -s oss-secrets -a <account> -w reads $FAKE_DIR/keychain/<account>.
+set -euo pipefail
+printf '%s\n' "security $*" >> "$FAKE_DIR/calls"
+[[ "$1 $2 $3 $4" == "find-generic-password -s oss-secrets -a" && "$6" == "-w" ]] || { echo "fake security: unexpected: $*" >&2; exit 2; }
+item="$FAKE_DIR/keychain/$5"
+[[ -f "$item" ]] || { echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2; exit 44; }
+cat "$item"
