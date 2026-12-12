@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fake brew: prints $FAKE_DIR/brew-<subcommand>.out if present, exits with
+# $FAKE_DIR/brew-<subcommand>-exit (default 0).
+printf '%s\n' "brew $*" >> "$FAKE_DIR/calls"
+cat "$FAKE_DIR/brew-$1.out" 2>/dev/null
+exit "$(cat "$FAKE_DIR/brew-$1-exit" 2>/dev/null || echo 0)"

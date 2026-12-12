@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Fake mise: records its calls and succeeds.
+printf '%s\n' "mise $*" >> "$FAKE_DIR/calls"

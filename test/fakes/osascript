@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Fake osascript: records the notification script it was given.
+printf '%s\n' "osascript $*" >> "$FAKE_DIR/calls"
