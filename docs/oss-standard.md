@@ -302,6 +302,13 @@ no deletion, no update, no force-push.
 
 jpa-utils's `Copilot review for default branch` ruleset is kept as a repo exception.
 
+**Repo exception: bulla.** James decided feature work on bulla goes straight to `main`, so bulla's
+`Protect main` ruleset (id 29398155) has a bypass actor: `RepositoryRole` admin (actor_id 5),
+`bypass_mode: always`. The standard keeps `bypass_actors: []`; the admin bypass is **not** part of the
+standard for other repos unless James decides otherwise (open question). `oss-sync` only creates a
+ruleset when none with that name exists and never updates one, so it does not strip this bypass.
+Any future change that updates existing rulesets must preserve bypass actors.
+
 Risk to name: with `Protect main` and 0 required approvals, Dependabot PRs need the `build` check to
 pass, and Dependabot PRs skip Sonar by design, so they pass on `verify` alone. Fine, but this is the
 only thing that changes how you merge dependency bumps. Direct pushes to `main` stop working in the 11
