@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# Brings James's OSS repositories to the standard in docs/oss-standard.md: labels, repo and
+# security settings and rulesets through the API, and one pull request per repository for
+# .github/dependabot.yml. It never pushes to a default branch and never touches secrets
+# (oss-secrets does that).
+set -euo pipefail
+
+OWNER=jwcarman
+BRANCH=chore/oss-standard
+CHECK_NAME=build
+
+# name|color|description
+LABELS='bug|d73a4a|Something isn'"'"'t working
+documentation|0075ca|Improvements or additions to documentation
+duplicate|cfd3d7|This issue or pull request already exists
+enhancement|a2eeef|New feature or request
+good first issue|7057ff|Good for newcomers
+help wanted|008672|Extra attention is needed
+invalid|e4e669|This doesn'"'"'t seem right
+question|d876e3|Further information is requested
+wontfix|ffffff|This will not be worked on
+dependencies|0366d6|Dependency updates
+automated|ededed|Automated PRs
+github-actions|000000|GitHub Actions updates'
+# Only for repositories whose dependabot.yml has an npm ecosystem.
+LABEL_JAVASCRIPT='javascript|168700|Pull requests that update javascript code'
+
+usage() {
+  cat >&2 <<'USAGE'
+usage: oss-sync [--dry-run] [--prune-labels] (--all | <owner/repo>...)
+  --dry-run       print every change, apply none, open no pull request
+  --prune-labels  also delete labels that are not in the standard (their issues lose them)
+USAGE
+  exit 2
+}
+
+die() { printf 'oss-sync: %s\n' "$*" >&2; exit 1; }
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# The libraries this standard covers. A fixed list: the owner also has repositories that are not
+# Maven Central libraries (apps, spikes), and the standard must not reach them by accident.
+STANDARD_REPOS="codec bulla nessy migratory who substrate continuum specular odyssey occlude
+methodical jpa-utils bolt-spring-boot oss-parent"
+
+java_repos() {
+  local name
+  for name in $STANDARD_REPOS; do printf '%s/%s\n' "$OWNER" "$name"; done
+}
+
+# ---- labels ---------------------------------------------------------------------------------
+
+sync_labels() {
+  local repo="$1" dry_run="$2" prune="$3" wanted="$4" existing line name color desc cur n=0 gone
+  existing=$(gh label list -R "$repo" --limit 200 --json name,color,description \
+    --jq '.[] | "\(.name)|\(.color)|\(.description)"') || return 1
+  while IFS='|' read -r name color desc; do
+    cur=$(grep -F -x -- "$name|$color|$desc" <<< "$existing" || true)
+    [[ -n "$cur" ]] && continue
+    if grep -q -F -- "$name|" <<< "$existing"; then line="update"; else line="create"; fi
+    printf '%s: label %s %s\n' "$repo" "$line" "$name"
+    n=$((n + 1))
+    [[ "$dry_run" -eq 1 ]] || gh label create "$name" -R "$repo" --color "$color" --description "$desc" --force > /dev/null || return 1
+  done <<< "$wanted"
+  if [[ "$prune" -eq 1 ]]; then
+    while IFS='|' read -r name _; do
+      grep -q -F -x -- "$name" <<< "$(cut -d'|' -f1 <<< "$wanted")" && continue
+      printf '%s: label delete %s\n' "$repo" "$name"
+      n=$((n + 1))
+      [[ "$dry_run" -eq 1 ]] || gh label delete "$name" -R "$repo" --yes > /dev/null || return 1
+    done <<< "$existing"
+  fi
+  gone=$n
+  [[ $gone -gt 0 ]] || printf '%s: labels up to date\n' "$repo"
+}
+
+# ---- settings -------------------------------------------------------------------------------
+
+# One line per setting that differs from the standard; applies them unless dry-run.
+sync_settings() {
+  local repo="$1" dry_run="$2" json pvr changed=0 key want have
+  json=$(gh api "repos/$repo") || return 1
+  local -a patch=()
+  for key in delete_branch_on_merge:true allow_merge_commit:false allow_squash_merge:true \
+             allow_rebase_merge:true has_wiki:false has_projects:false; do
+    want=${key#*:}; key=${key%%:*}
+    have=$(jq -r --arg k "$key" '.[$k]' <<< "$json")
+    [[ "$have" == "$want" ]] && continue
+    printf '%s: setting %s %s -> %s\n' "$repo" "$key" "$have" "$want"
+    patch+=(-F "$key=$want"); changed=1
+  done
+  for key in secret_scanning secret_scanning_push_protection; do
+    have=$(jq -r --arg k "$key" '.security_and_analysis[$k].status // "n/a"' <<< "$json")
+    [[ "$have" == "enabled" ]] && continue
+    printf '%s: setting %s %s -> enabled\n' "$repo" "$key" "$have"
+    patch+=(-f "security_and_analysis[$key][status]=enabled"); changed=1
+  done
+  if [[ ${#patch[@]} -gt 0 && "$dry_run" -eq 0 ]]; then
+    gh api -X PATCH "repos/$repo" "${patch[@]}" > /dev/null || return 1
+  fi
+  have=$(jq -r '.security_and_analysis.dependabot_security_updates.status // "n/a"' <<< "$json")
+  if [[ "$have" != "enabled" ]]; then
+    printf '%s: setting dependabot_security_updates %s -> enabled\n' "$repo" "$have"; changed=1
+    # Automated security fixes need vulnerability alerts on first.
+    if [[ "$dry_run" -eq 0 ]]; then
+      gh api -X PUT "repos/$repo/vulnerability-alerts" > /dev/null || return 1
+      gh api -X PUT "repos/$repo/automated-security-fixes" > /dev/null || return 1
+    fi
+  fi
+  pvr=$(gh api "repos/$repo/private-vulnerability-reporting" --jq .enabled) || return 1
+  if [[ "$pvr" != "true" ]]; then
+    printf '%s: setting private_vulnerability_reporting %s -> true\n' "$repo" "$pvr"; changed=1
+    [[ "$dry_run" -eq 1 ]] || gh api -X PUT "repos/$repo/private-vulnerability-reporting" > /dev/null || return 1
+  fi
+  [[ $changed -eq 1 ]] || printf '%s: settings up to date\n' "$repo"
+}
+
+# ---- rulesets -------------------------------------------------------------------------------
+
+ruleset_main() {
+  cat <<JSON
+{"name":"Protect main","target":"branch","enforcement":"active","bypass_actors":[],
+ "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
+ "rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"},
+  {"type":"pull_request","parameters":{"allowed_merge_methods":["squash","rebase"],
+   "dismiss_stale_reviews_on_push":true,"require_code_owner_review":false,
+   "require_last_push_approval":false,"required_approving_review_count":0,
+   "required_review_thread_resolution":true}},
+  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
+   "required_status_checks":[{"context":"$CHECK_NAME"}]}}]}
+JSON
+}
+
+ruleset_tags() {
+  cat <<'JSON'
+{"name":"Release tags are immutable","target":"tag","enforcement":"active","bypass_actors":[],
+ "conditions":{"ref_name":{"include":["refs/tags/[0-9]*.[0-9]*.[0-9]*"],"exclude":[]}},
+ "rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"update"}]}
+JSON
+}
+
+sync_rulesets() {
+  local repo="$1" dry_run="$2" existing name body changed=0
+  existing=$(gh api "repos/$repo/rulesets" --jq '.[].name') || return 1
+  for name in main tags; do
+    if [[ $name == main ]]; then body=$(ruleset_main); else body=$(ruleset_tags); fi
+    local rname; rname=$(jq -r .name <<< "$body")
+    grep -q -F -x -- "$rname" <<< "$existing" && continue
+    printf '%s: ruleset create "%s"\n' "$repo" "$rname"; changed=1
+    [[ "$dry_run" -eq 1 ]] || gh api -X POST "repos/$repo/rulesets" --input - <<< "$body" > /dev/null || return 1
+  done
+  [[ $changed -eq 1 ]] || printf '%s: rulesets up to date\n' "$repo"
+}
+
+# ---- dependabot.yml -------------------------------------------------------------------------
+
+# Reads the repository's current file on stdin (may be empty) and writes the standard form:
+# labels, reviewers and the github-actions ecosystem are enforced; the repo's own ignores,
+# groups, comments and extra ecosystems are left exactly as they are.
+render_dependabot() {
+  ruby -E UTF-8:UTF-8 -ryaml -e '
+    LABELS = { "maven" => %w[dependencies automated], "github-actions" => %w[dependencies github-actions automated],
+               "npm" => %w[dependencies javascript] }
+    SCHEDULE = "    schedule:\n      interval: \"weekly\"\n      day: \"monday\"\n      time: \"09:00\"\n      timezone: \"America/New_York\"\n"
+    def labels(eco)
+      "    labels:\n" + LABELS.fetch(eco).map { |l| "      - \"#{l}\"\n" }.join
+    end
+    def prefix(eco)
+      eco == "github-actions" ? "ci" : "deps"
+    end
+    def block(eco, limit, groups = "")
+      "  - package-ecosystem: \"#{eco}\"\n    directory: \"/\"\n#{SCHEDULE}    open-pull-requests-limit: #{limit}\n#{labels(eco)}" \
+      "    commit-message:\n      prefix: \"#{prefix(eco)}\"\n      include: \"scope\"\n    reviewers:\n      - \"jwcarman\"\n#{groups}"
+    end
+    TESTING = "    groups:\n      testing:\n        patterns:\n          - \"org.junit*\"\n          - \"org.assertj*\"\n          - \"org.mockito*\"\n        update-types:\n          - \"minor\"\n          - \"patch\"\n" \
+              "      build-plugins:\n        patterns:\n          - \"org.apache.maven.plugins*\"\n          - \"org.jacoco*\"\n          - \"org.sonarsource*\"\n          - \"com.diffplug.spotless*\"\n        update-types:\n          - \"minor\"\n          - \"patch\"\n"
+    text = STDIN.read
+    ecos = begin
+      d = YAML.safe_load(text)
+      d.is_a?(Hash) && d["updates"].is_a?(Array) ? d["updates"].map { |u| u["package-ecosystem"] } : nil
+    rescue StandardError
+      nil
+    end
+    if ecos.nil? || ecos.empty? || ecos.any? { |e| e.to_s.empty? }
+      print "version: 2\nupdates:\n  # Maven dependencies\n#{block("maven", 10, TESTING)}\n  # GitHub Actions\n#{block("github-actions", 5)}"
+      exit
+    end
+    head, *blocks = text.split(/^(?=  - package-ecosystem:)/)
+    out = [head]
+    blocks.each do |b|
+      eco = b[/package-ecosystem:\s*"?([a-z-]+)/, 1]
+      if LABELS.key?(eco)
+        body = b.dup
+        # Comment and blank lines at the end belong to the next ecosystem; keep them in place.
+        tail = body[/(?:^[ \t]*(?:#.*)?\n)+\z/] || ""
+        body = body.sub(/(?:^[ \t]*(?:#.*)?\n)+\z/, "")
+        if body =~ /^    labels:\n(?:      - .*\n)+/
+          body = body.sub(/^    labels:\n(?:      - .*\n)+/) { labels(eco) }
+        elsif body =~ /^    commit-message:/
+          body = body.sub(/^    commit-message:/) { labels(eco) + "    commit-message:" }
+        else
+          body << labels(eco)
+        end
+        body << "    reviewers:\n      - \"jwcarman\"\n" unless body =~ /^    reviewers:/
+        b = body + tail
+      end
+      out << b
+    end
+    result = out.join
+    result << "\n  # GitHub Actions\n#{block("github-actions", 5)}" unless ecos.include?("github-actions")
+    print result
+    parsed = YAML.safe_load(result)
+    parsed["updates"].each do |u|
+      want = LABELS[u["package-ecosystem"]]
+      abort "oss-sync: rendered #{u["package-ecosystem"]} labels are wrong" if want && u["labels"] != want
+    end
+  '
+}
+
+# Opens (or reports) the pull request that brings .github/dependabot.yml to the standard.
+sync_dependabot() {
+  local repo="$1" dry_run="$2" base sha current="$TMP/current.yml" wanted="$TMP/wanted.yml" fsha b64 pr
+  base=$(gh api "repos/$repo" --jq .default_branch) || return 1
+  if gh api "repos/$repo/contents/.github/dependabot.yml?ref=$base" > "$TMP/meta.json" 2> "$TMP/err"; then
+    fsha=$(jq -r .sha "$TMP/meta.json")
+    jq -r .content "$TMP/meta.json" | base64 -d > "$current"
+  elif grep -q 'HTTP 404' "$TMP/err"; then
+    fsha=""; : > "$current"
+  else
+    return 1
+  fi
+  render_dependabot < "$current" > "$wanted" || return 1
+  if cmp -s "$current" "$wanted"; then
+    printf '%s: dependabot.yml up to date\n' "$repo"; return 0
+  fi
+  pr=$(gh pr list -R "$repo" --head "$BRANCH" --state open --json url --jq '.[0].url // empty') || return 1
+  if [[ -n "$pr" ]]; then
+    printf '%s: dependabot.yml PR already open: %s\n' "$repo" "$pr"; return 0
+  fi
+  if [[ "$dry_run" -eq 1 ]]; then
+    printf '%s: dependabot.yml would change in a PR from %s:\n' "$repo" "$BRANCH"
+    diff -u --label "a/.github/dependabot.yml" --label "b/.github/dependabot.yml" "$current" "$wanted" | sed 's/^/    /' || true
+    return 0
+  fi
+  sha=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha) || return 1
+  gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$sha" > /dev/null 2> "$TMP/err" ||
+    grep -q 'Reference already exists' "$TMP/err" || return 1
+  b64=$(base64 < "$wanted" | tr -d '\n')
+  if [[ -n "$fsha" ]]; then
+    gh api -X PUT "repos/$repo/contents/.github/dependabot.yml" -f message="ci: standard dependabot.yml (labels, reviewers)" \
+      -f content="$b64" -f branch="$BRANCH" -f sha="$fsha" > /dev/null || return 1
+  else
+    gh api -X PUT "repos/$repo/contents/.github/dependabot.yml" -f message="ci: add the standard dependabot.yml" \
+      -f content="$b64" -f branch="$BRANCH" > /dev/null || return 1
+  fi
+  pr=$(gh pr create -R "$repo" --base "$base" --head "$BRANCH" --title "ci: standard dependabot.yml" --body \
+    "Brings dependabot.yml to the standard in dotfiles docs/oss-standard.md: the dependencies/automated/github-actions labels, the reviewer, and the github-actions ecosystem. The repository's own ignores, groups and comments are untouched.") || return 1
+  printf '%s: dependabot.yml PR opened: %s\n' "$repo" "$pr"
+}
+
+has_npm() {
+  local repo="$1"
+  gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/.github/dependabot.yml" 2>/dev/null |
+    grep -q 'package-ecosystem: *"\{0,1\}npm'
+}
+
+sync_repo() {
+  local repo="$1" dry_run="$2" prune="$3" wanted="$LABELS" rc=0
+  has_npm "$repo" && wanted="$wanted"$'\n'"$LABEL_JAVASCRIPT"
+  sync_labels "$repo" "$dry_run" "$prune" "$wanted" || rc=1
+  sync_settings "$repo" "$dry_run" || rc=1
+  sync_rulesets "$repo" "$dry_run" || rc=1
+  sync_dependabot "$repo" "$dry_run" || rc=1
+  return $rc
+}
+
+main() {
+  local dry_run=0 all=0 prune=0 repos=() repo list failed=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dry-run) dry_run=1 ;;
+      --all) all=1 ;;
+      --prune-labels) prune=1 ;;
+      -*) usage ;;
+      *) repos+=("$1") ;;
+    esac
+    shift
+  done
+  if [[ $all -eq 1 ]]; then
+    [[ ${#repos[@]} -eq 0 ]] || usage
+  else
+    [[ ${#repos[@]} -gt 0 ]] || usage
+  fi
+  if [[ $all -eq 1 ]]; then
+    list=$(java_repos) || exit 1
+    for repo in $list; do repos+=("$repo"); done
+    [[ ${#repos[@]} -gt 0 ]] || die "no Java repositories of $OWNER found"
+  fi
+
+  [[ $dry_run -eq 0 ]] || printf 'dry run: nothing will be changed\n'
+  for repo in "${repos[@]}"; do
+    printf '== %s\n' "$repo"
+    sync_repo "$repo" "$dry_run" "$prune" || { printf '%s: failed\n' "$repo"; failed=$((failed + 1)); }
+  done
+  printf '%d repositories, %d failed\n' "${#repos[@]}" "$failed"
+  [[ $failed -eq 0 ]] || exit 1
+}
+
+main "$@"
