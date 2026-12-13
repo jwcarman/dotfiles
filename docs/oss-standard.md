@@ -232,6 +232,52 @@ Copy-only is simpler to roll out first, but I'd expect it to drift again within 
 If you'd rather not create a repo, the fallback is copies from a template under `dotfiles` and the
 script re-syncs them.
 
+## 4a. BOM modules (confirmed by James: who's pattern)
+
+Every `*-bom` module follows who's pattern:
+- The BOM **has a `<parent>`** (the repo's root pom). No parentless BOMs.
+- `org.codehaus.mojo:flatten-maven-plugin` is **bound only in the BOM module**, with
+  `<flattenMode>bom</flattenMode>`: execution `flatten` at `process-resources` (goal `flatten`) and
+  execution `flatten-clean` at `clean` (goal `clean`). No plugin config in the root build.
+- The plugin **version lives in the root `pluginManagement`**, from a property, with a comment that it
+  is for the `*-bom` module only. Property name: `flatten-maven-plugin.version` (who, nessy, occlude,
+  migratory). `maven-publish.yml` then needs no `-DprocessAllModules=true`.
+- The BOM's module order in the root `<modules>` stays first among the modules that read its flattened
+  pom (who and migratory carry a comment saying so).
+
+```xml
+<!-- root pom.xml, pluginManagement: for the *-bom module only -->
+<plugin>
+    <groupId>org.codehaus.mojo</groupId>
+    <artifactId>flatten-maven-plugin</artifactId>
+    <version>${flatten-maven-plugin.version}</version>
+</plugin>
+
+<!-- <name>-bom/pom.xml -->
+<plugin>
+    <groupId>org.codehaus.mojo</groupId>
+    <artifactId>flatten-maven-plugin</artifactId>
+    <configuration><flattenMode>bom</flattenMode></configuration>
+    <executions>
+        <execution><id>flatten</id><phase>process-resources</phase><goals><goal>flatten</goal></goals></execution>
+        <execution><id>flatten-clean</id><phase>clean</phase><goals><goal>clean</goal></goals></execution>
+    </executions>
+</plugin>
+```
+
+| Repo | BOM today | Drift |
+|---|---|---|
+| who, nessy, occlude, migratory | pattern as above | none |
+| substrate | pattern, but property named `flatten.plugin.version` | rename to `flatten-maven-plugin.version` |
+| bulla | being switched to the pattern now (by James) | none once merged |
+| **codec** | older **parentless** BOM (its comment says so), duplicated metadata and plugin versions; publish workflow needs `-DprocessAllModules=true` | **drift**: add parent + flatten, drop `processAllModules` from `maven-publish.yml` |
+| **methodical** | `methodical-bom` has a parent but **no flatten** | **drift**: add flatten in the BOM (to check: what the published BOM currently contains) |
+| **continuum** | `continuum-bom` has **no parent and no flatten**, with its own plugin versions | **drift**: parent + flatten |
+| specular, odyssey, jpa-utils, bolt-spring-boot | no BOM module | n/a |
+
+No repo is changed for this yet; the pom changes need James's approval, then go in as PRs
+(not part of `oss-sync` today).
+
 ## 5. Repo settings
 
 | Setting | Standard | Today |
