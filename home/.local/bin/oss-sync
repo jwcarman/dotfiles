@@ -7,8 +7,10 @@ set -euo pipefail
 
 OWNER=jwcarman
 BRANCH=chore/oss-standard
-# The one check the shared CI reports (jwcarman/.github maven-ci.yml, called from a job named build)
-CHECK_NAME='build / build'
+# The check "Protect main" requires: the shared CI workflow reports "build / build"; a library
+# still on its own CI workflow reports "build". Chosen per repository when the ruleset is created.
+SHARED_CHECK='build / build'
+LOCAL_CHECK=build
 
 # name|color|description
 LABELS='bug|d73a4a|Something isn'"'"'t working
@@ -119,7 +121,20 @@ sync_settings() {
 
 # ---- rulesets -------------------------------------------------------------------------------
 
+# The required check for a repository: "build / build" if its CI calls the shared maven-ci.yml.
+check_name() {
+  local repo="$1" f text
+  for f in $(gh api "repos/$repo/contents/.github/workflows" --jq '.[].name' 2>/dev/null); do
+    text=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/.github/workflows/$f" 2>/dev/null) || continue
+    if grep -qE 'jwcarman/\.github/\.github/workflows/maven-ci\.yml@[0-9a-f]{40}' <<< "$text"; then
+      printf '%s\n' "$SHARED_CHECK"; return 0
+    fi
+  done
+  printf '%s\n' "$LOCAL_CHECK"
+}
+
 ruleset_main() {
+  local check="$1"
   cat <<JSON
 {"name":"Protect main","target":"branch","enforcement":"active","bypass_actors":[],
  "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
@@ -129,7 +144,7 @@ ruleset_main() {
    "require_last_push_approval":false,"required_approving_review_count":0,
    "required_review_thread_resolution":true}},
   {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
-   "required_status_checks":[{"context":"$CHECK_NAME"}]}}]}
+   "required_status_checks":[{"context":"$check"}]}}]}
 JSON
 }
 
@@ -145,10 +160,16 @@ sync_rulesets() {
   local repo="$1" dry_run="$2" existing name body changed=0
   existing=$(gh api "repos/$repo/rulesets" --jq '.[].name') || return 1
   for name in main tags; do
-    if [[ $name == main ]]; then body=$(ruleset_main); else body=$(ruleset_tags); fi
+    if [[ $name == main ]]; then body=$(ruleset_main "$(check_name "$repo")"); else body=$(ruleset_tags); fi
     local rname; rname=$(jq -r .name <<< "$body")
     grep -q -F -x -- "$rname" <<< "$existing" && continue
-    printf '%s: ruleset create "%s"\n' "$repo" "$rname"; changed=1
+    if [[ $name == main ]]; then
+      printf '%s: ruleset create "%s" requiring "%s"\n' "$repo" "$rname" \
+        "$(jq -r '.rules[]|select(.type=="required_status_checks")|.parameters.required_status_checks[0].context' <<< "$body")"
+    else
+      printf '%s: ruleset create "%s"\n' "$repo" "$rname"
+    fi
+    changed=1
     [[ "$dry_run" -eq 1 ]] || gh api -X POST "repos/$repo/rulesets" --input - <<< "$body" > /dev/null || return 1
   done
   [[ $changed -eq 1 ]] || printf '%s: rulesets up to date\n' "$repo"
@@ -261,12 +282,20 @@ sync_dependabot() {
 }
 
 # Opens (or reports) the pull request that brings arcmutate-licence.txt, the licence the shared
-# mutation workflow needs at the repository root, to the copy in jwcarman/.github.
+# mutation workflow needs at the repository root, to the copy in jwcarman/.github. Libraries on
+# oss-parent only.
 LICENCE_BRANCH=chore/arcmutate-licence
 sync_licence() {
   local repo="$1" dry_run="$2" base sha current="$TMP/licence-current" wanted="$TMP/licence-wanted" fsha="" b64 pr
   gh api -H 'Accept: application/vnd.github.raw' "repos/$OWNER/.github/contents/arcmutate-licence.txt" > "$wanted" || return 1
   base=$(gh api "repos/$repo" --jq .default_branch) || return 1
+  # Only a library on oss-parent uses the licence (its PIT setup), and only oss-parent's license
+  # header check skips the file; anywhere else the pull request would fail CI and do nothing.
+  local pom
+  pom=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/pom.xml?ref=$base" 2>/dev/null | tr -d ' \t\n') || pom=""
+  if ! grep -q '<parent><groupId>org.jwcarman</groupId><artifactId>oss-parent</artifactId>' <<< "$pom"; then
+    printf '%s: arcmutate-licence.txt skipped (not on oss-parent)\n' "$repo"; return 0
+  fi
   if gh api "repos/$repo/contents/arcmutate-licence.txt?ref=$base" > "$TMP/meta.json" 2> "$TMP/err"; then
     fsha=$(jq -r .sha "$TMP/meta.json")
     jq -r .content "$TMP/meta.json" | base64 -d > "$current"
