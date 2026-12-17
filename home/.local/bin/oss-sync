@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Brings James's OSS repositories to the standard in docs/oss-standard.md: labels, repo and
+# Brings James's OSS repositories to the standard in jwcarman/.github STANDARD.md: labels, repo and
 # security settings and rulesets through the API, and one pull request per repository for
 # .github/dependabot.yml. It never pushes to a default branch and never touches secrets
 # (oss-secrets does that).
@@ -7,7 +7,8 @@ set -euo pipefail
 
 OWNER=jwcarman
 BRANCH=chore/oss-standard
-CHECK_NAME=build
+# The one check the shared CI reports (jwcarman/.github maven-ci.yml, called from a job named build)
+CHECK_NAME='build / build'
 
 # name|color|description
 LABELS='bug|d73a4a|Something isn'"'"'t working
@@ -42,7 +43,7 @@ trap 'rm -rf "$TMP"' EXIT
 # The libraries this standard covers. A fixed list: the owner also has repositories that are not
 # Maven Central libraries (apps, spikes), and the standard must not reach them by accident.
 STANDARD_REPOS="codec bulla nessy migratory who substrate continuum specular odyssey occlude
-methodical jpa-utils bolt-spring-boot oss-parent"
+methodical jpa-utils bolt-spring-boot oss-parent accent mimeo"
 
 java_repos() {
   local name
