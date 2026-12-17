@@ -260,6 +260,48 @@ sync_dependabot() {
   printf '%s: dependabot.yml PR opened: %s\n' "$repo" "$pr"
 }
 
+# Opens (or reports) the pull request that brings arcmutate-licence.txt, the licence the shared
+# mutation workflow needs at the repository root, to the copy in jwcarman/.github.
+LICENCE_BRANCH=chore/arcmutate-licence
+sync_licence() {
+  local repo="$1" dry_run="$2" base sha current="$TMP/licence-current" wanted="$TMP/licence-wanted" fsha="" b64 pr
+  gh api -H 'Accept: application/vnd.github.raw' "repos/$OWNER/.github/contents/arcmutate-licence.txt" > "$wanted" || return 1
+  base=$(gh api "repos/$repo" --jq .default_branch) || return 1
+  if gh api "repos/$repo/contents/arcmutate-licence.txt?ref=$base" > "$TMP/meta.json" 2> "$TMP/err"; then
+    fsha=$(jq -r .sha "$TMP/meta.json")
+    jq -r .content "$TMP/meta.json" | base64 -d > "$current"
+  elif grep -q 'HTTP 404' "$TMP/err"; then
+    : > "$current"
+  else
+    return 1
+  fi
+  if cmp -s "$current" "$wanted"; then
+    printf '%s: arcmutate-licence.txt up to date\n' "$repo"; return 0
+  fi
+  pr=$(gh pr list -R "$repo" --head "$LICENCE_BRANCH" --state open --json url --jq '.[0].url // empty') || return 1
+  if [[ -n "$pr" ]]; then
+    printf '%s: arcmutate-licence.txt PR already open: %s\n' "$repo" "$pr"; return 0
+  fi
+  if [[ "$dry_run" -eq 1 ]]; then
+    printf '%s: arcmutate-licence.txt would %s in a PR from %s\n' "$repo" "$([[ -n "$fsha" ]] && echo change || echo be added)" "$LICENCE_BRANCH"
+    return 0
+  fi
+  sha=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha) || return 1
+  gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$LICENCE_BRANCH" -f "sha=$sha" > /dev/null 2> "$TMP/err" ||
+    grep -q 'Reference already exists' "$TMP/err" || return 1
+  b64=$(base64 < "$wanted" | tr -d '\n')
+  if [[ -n "$fsha" ]]; then
+    gh api -X PUT "repos/$repo/contents/arcmutate-licence.txt" -f message="chore: renew the Arcmutate licence" \
+      -f content="$b64" -f branch="$LICENCE_BRANCH" -f sha="$fsha" > /dev/null || return 1
+  else
+    gh api -X PUT "repos/$repo/contents/arcmutate-licence.txt" -f message="chore: add the Arcmutate licence" \
+      -f content="$b64" -f branch="$LICENCE_BRANCH" > /dev/null || return 1
+  fi
+  pr=$(gh pr create -R "$repo" --base "$base" --head "$LICENCE_BRANCH" --title "chore: Arcmutate licence" --body \
+    "Brings arcmutate-licence.txt to the copy in jwcarman/.github. Mutation testing (PIT with Arcmutate, configured by oss-parent) needs it at the repository root; it covers packages under org.jwcarman.") || return 1
+  printf '%s: arcmutate-licence.txt PR opened: %s\n' "$repo" "$pr"
+}
+
 has_npm() {
   local repo="$1"
   gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/.github/dependabot.yml" 2>/dev/null |
@@ -273,6 +315,7 @@ sync_repo() {
   sync_settings "$repo" "$dry_run" || rc=1
   sync_rulesets "$repo" "$dry_run" || rc=1
   sync_dependabot "$repo" "$dry_run" || rc=1
+  sync_licence "$repo" "$dry_run" || rc=1
   return $rc
 }
 
